@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>GoTravel - UK  Edition</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.css" />
+    
+    <style>
+        :root { --uk-red: #CC0000; --drive-blue: #1a73e8; --asda-green: #78be20; --tesco-blue: #00539f; --sains-orange: #f06c00; }
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; overflow: hidden; background: #f4f7f6; }
+        #map { position: absolute; top: 0; bottom: 0; width: 100%; z-index: 1; }
+        .leaflet-routing-container { display: none !important; }
+
+        /* --- SEARCH UI --- */
+        .search-container {
+            position: absolute; top: 15px; left: 50%; transform: translateX(-50%);
+            width: 92%; max-width: 480px; z-index: 1000;
+        }
+        #search-input {
+            width: 100%; padding: 15px 22px; border-radius: 30px; border: none;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2); font-size: 16px; outline: none; box-sizing: border-box;
+        }
+
+        /* QUICK BUTTONS */
+        .quick-tags {
+            display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; padding-bottom: 5px;
+            scrollbar-width: none; /* Hide scrollbar Firefox */
+        }
+        .quick-tags::-webkit-scrollbar { display: none; } /* Hide scrollbar Chrome/Safari */
+        
+        .tag {
+            white-space: nowrap; padding: 8px 16px; border-radius: 20px; 
+            background: white; font-size: 13px; font-weight: bold; 
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1); cursor: pointer; border: 1px solid #ddd;
+        }
+
+        #results-list {
+            display: none; background: white; margin-top: 8px; border-radius: 15px;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.15); overflow: hidden; max-height: 300px; overflow-y: auto;
+        }
+        .result-item { padding: 15px; border-bottom: 1px solid #eee; cursor: pointer; }
+        .result-item b { display: block; color: #111; }
+        .result-item span { font-size: 12px; color: #666; }
+
+        /* --- UK SPEED SIGN --- */
+        #speed-sign {
+            position: absolute; bottom: 150px; left: 20px;
+            width: 65px; height: 65px; background: white;
+            border: 7px solid var(--uk-red); border-radius: 50%;
+            display: none; flex-direction: column; justify-content: center; align-items: center;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3); z-index: 1000;
+        }
+        .speed-val { font-size: 24px; font-weight: 900; color: #000; line-height: 1; }
+        .speed-unit { font-size: 9px; font-weight: bold; }
+
+        /* --- NAV PANEL --- */
+        #nav-panel {
+            display: none; position: absolute; bottom: 0; width: 100%; z-index: 1000;
+            background: white; border-top-left-radius: 25px; border-top-right-radius: 25px;
+            padding: 20px; box-shadow: 0 -5px 20px rgba(0,0,0,0.1); box-sizing: border-box;
+        }
+        .nav-flex { display: flex; align-items: center; justify-content: space-between; }
+        #instruction { font-size: 17px; font-weight: 700; color: #333; margin: 0; flex: 1; line-height: 1.2; }
+        .stats { text-align: right; margin-left: 10px; min-width: 80px; }
+        #eta { font-size: 22px; font-weight: 800; color: #1e8e3e; margin: 0; }
+        #miles { font-size: 12px; color: #666; margin: 0; }
+        .end-btn { margin-left: 15px; background: #fee2e2; color: #d33; border: none; padding: 12px; border-radius: 12px; font-weight: bold; cursor: pointer; }
+
+        /* --- MODAL --- */
+        .modal-overlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); z-index: 2000; justify-content: center; align-items: center;
+        }
+        .modal-card { background: white; padding: 25px; border-radius: 20px; width: 80%; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        .modal-btns { display: flex; gap: 10px; margin-top: 20px; }
+        .m-btn { flex: 1; padding: 12px; border-radius: 10px; border: none; font-weight: bold; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+
+    <div class="search-container">
+        <input type="text" id="search-input" placeholder="Search or use buttons..." autocomplete="off">
+        <div class="quick-tags">
+            <div class="tag" onclick="quickSearch('Tesco')" style="color:var(--tesco-blue)">🔵 Tesco</div>
+            <div class="tag" onclick="quickSearch('Sainsbury\'s')" style="color:var(--sains-orange)">🟠 Sainsbury's</div>
+            <div class="tag" onclick="quickSearch('Asda')" style="color:var(--asda-green)">🟢 Asda</div>
+            <div class="tag" onclick="quickSearch('Morrisons')" style="color:#ffdb00; background:#00553e;">🟡 Morrisons</div>
+            <div class="tag" onclick="quickSearch('McDonald\'s')">🍔 McDonald's</div>
+            <div class="tag" onclick="quickSearch('Petrol Station')">⛽ Petrol</div>
+        </div>
+        <div id="results-list"></div>
+    </div>
+
+    <div class="modal-overlay" id="confirm-modal">
+        <div class="modal-card">
+            <h3 id="modal-title" style="margin-top:0;">Navigate to Shop?</h3>
+            <p id="modal-sub" style="color:#666; font-size:14px;"></p>
+            <div class="modal-btns">
+                <button class="m-btn" style="background:#f1f1f1" onclick="closeModal()">Cancel</button>
+                <button class="m-btn" style="background:var(--drive-blue); color:white" onclick="startNav()">Start</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="speed-sign">
+        <span class="speed-val" id="speed-num">0</span>
+        <span class="speed-unit">MPH</span>
+    </div>
+
+    <div id="nav-panel">
+        <div class="nav-flex">
+            <p id="instruction">Starting route...</p>
+            <div class="stats">
+                <p id="eta">--</p>
+                <p id="miles">-- mi</p>
+            </div>
+            <button class="end-btn" onclick="endNav()">END</button>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.js"></script>
+
+    <script>
+        const map = L.map('map', { zoomControl: false }).setView([51.5, -0.1], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+        let userLoc = [51.5, -0.1];
+        let destination = null;
+        let routeCtrl = null;
+        let watchId = null;
+        let isNavigating = false;
+
+        const userMarker = L.circleMarker(userLoc, { 
+            color: 'white', fillColor: '#1a73e8', fillOpacity: 1, radius: 9, weight: 3 
+        }).addTo(map);
+
+        function getDistance(lat1, lon1, lat2, lon2) {
+            const R = 3958.8;
+            const dLat = (lat2-lat1) * Math.PI/180;
+            const dLon = (lon2-lon1) * Math.PI/180;
+            const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        }
+
+        // --- SEARCH ENGINE ---
+        function quickSearch(query) {
+            document.getElementById('search-input').value = query;
+            performSearch(query);
+        }
+
+        document.getElementById('search-input').addEventListener('input', function() {
+            if (this.value.length >= 3) performSearch(this.value);
+        });
+
+        function performSearch(query) {
+            const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&addressdetails=1&limit=15&lat=${userLoc[0]}&lon=${userLoc[1]}&countrycodes=gb`;
+
+            fetch(url).then(r => r.json()).then(data => {
+                const list = document.getElementById('results-list');
+                list.innerHTML = '';
+                list.style.display = 'block';
+
+                data.forEach(item => {
+                    item.proximity = getDistance(userLoc[0], userLoc[1], parseFloat(item.lat), parseFloat(item.lon));
+                });
+
+                data.sort((a, b) => a.proximity - b.proximity);
+
+                data.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = 'result-item';
+                    const city = item.address.city || item.address.town || item.address.suburb || "UK";
+                    div.innerHTML = `<b>${item.display_name.split(',')[0]}</b><span>${city} • ${item.proximity.toFixed(1)} miles away</span>`;
+                    div.onclick = () => {
+                        destination = item;
+                        document.getElementById('modal-title').innerText = item.display_name.split(',')[0];
+                        document.getElementById('modal-sub').innerText = `${city} (${item.proximity.toFixed(1)} miles)`;
+                        document.getElementById('confirm-modal').style.display = 'flex';
+                        list.style.display = 'none';
+                    };
+                    list.appendChild(div);
+                });
+            });
+        }
+
+        function closeModal() { document.getElementById('confirm-modal').style.display = 'none'; }
+
+        function startNav() {
+            closeModal();
+            isNavigating = true;
+            document.querySelector('.search-container').style.display = 'none';
+            document.getElementById('nav-panel').style.display = 'block';
+            document.getElementById('speed-sign').style.display = 'flex';
+
+            if (routeCtrl) map.removeControl(routeCtrl);
+            routeCtrl = L.Routing.control({
+                waypoints: [L.latLng(userLoc[0], userLoc[1]), L.latLng(destination.lat, destination.lon)],
+                router: L.Routing.osrmv1({ serviceUrl: 'https://router.project-osrm.org/route/v1' }),
+                lineOptions: { styles: [{ color: '#1a73e8', weight: 8, opacity: 0.9 }] },
+                show: false
+            }).addTo(map);
+
+            routeCtrl.on('routesfound', (e) => {
+                const r = e.routes[0];
+                document.getElementById('eta').innerText = Math.round(r.summary.totalTime/60) + 'm';
+                document.getElementById('miles').innerText = (r.summary.totalDistance/1609.34).toFixed(1) + ' mi';
+                document.getElementById('instruction').innerText = r.instructions[0].text;
+                speak(r.instructions[0].text);
+            });
+
+            watchId = navigator.geolocation.watchPosition(p => {
+                userLoc = [p.coords.latitude, p.coords.longitude];
+                userMarker.setLatLng(userLoc);
+                if (isNavigating) map.panTo(userLoc);
+                document.getElementById('speed-num').innerText = p.coords.speed ? Math.round(p.coords.speed * 2.237) : 0;
+            }, null, { enableHighAccuracy: true });
+        }
+
+        function endNav() {
+            isNavigating = false;
+            if (routeCtrl) map.removeControl(routeCtrl);
+            document.querySelector('.search-container').style.display = 'block';
+            document.getElementById('nav-panel').style.display = 'none';
+            document.getElementById('speed-sign').style.display = 'none';
+            if (watchId) navigator.geolocation.clearWatch(watchId);
+        }
+
+        function speak(t) {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(t);
+            u.lang = 'en-GB';
+            window.speechSynthesis.speak(u);
+        }
+
+        navigator.geolocation.getCurrentPosition(p => {
+            userLoc = [p.coords.latitude, p.coords.longitude];
+            userMarker.setLatLng(userLoc);
+            map.setView(userLoc, 15);
+        });
+    </script>
+</body>
+</html>
